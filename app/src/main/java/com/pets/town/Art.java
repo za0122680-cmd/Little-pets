@@ -1,28 +1,55 @@
 package com.pets.town;
 
 import android.graphics.Canvas;
+import android.graphics.Shader;
+import android.graphics.RadialGradient;
+import android.graphics.Bitmap;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 
 /** Draws the original characters in a 100 x 110 box, feet at y = 104. */
 final class Art {
-    static final int SAILOR = 0, MAGE = 1, DOG = 2, CAT = 3;
+    static final int SAILOR = 0, MAGE = 1, DOG = 2, CAT = 3, ME = 4;
     static final int LINE = 0xff2b2438;
     private static final int SKIN = 0xffffd7b5;
 
     static final class Pose {
         boolean walking, dancing, sleeping, held, waving, love, dizzy;
         long tick;
+        int beat;
+        float phase, level;
     }
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Canvas c;
+    /** The viewer's own face, already cut into a circle. */
+    Bitmap face;
+
+    /** Light from the top left, so flat shapes read as rounded. */
+    private void shade(int color, float x, float y, float r) {
+        p.setColor(color);
+        p.setShader(new RadialGradient(x - r * 0.35f, y - r * 0.45f, Math.max(1, r * 1.7f),
+                new int[]{mix(color, 0xffffffff, 0.45f), color, mix(color, 0xff3a1f4a, 0.35f)},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+    }
+
+    private static int mix(int a, int b, float t) {
+        int out = a & 0xff000000;
+        for (int bit = 0; bit <= 16; bit += 8) {
+            int x = (a >> bit) & 255, y = (b >> bit) & 255;
+            out |= (int) (x + (y - x) * t) << bit;
+        }
+        return out;
+    }
 
     private void fill(Path path, int color) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(color);
+        android.graphics.RectF r = new android.graphics.RectF();
+        path.computeBounds(r, true);
+        shade(color, r.centerX(), r.centerY(), Math.max(r.width(), r.height()) / 2);
         c.drawPath(path, p);
+        p.setShader(null);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1.8f);
         p.setColor(LINE);
@@ -37,7 +64,10 @@ final class Art {
 
     private void ball(float x, float y, float rx, float ry, int color) {
         oval(x, y, rx + 1.2f, ry + 1.2f, LINE);
-        oval(x, y, rx, ry, color);
+        p.setStyle(Paint.Style.FILL);
+        shade(color, x, y, Math.max(rx, ry));
+        c.drawOval(new RectF(x - rx, y - ry, x + rx, y + ry), p);
+        p.setShader(null);
     }
 
     private void line(float x1, float y1, float x2, float y2, float w, int color) {
@@ -76,9 +106,18 @@ final class Art {
     void draw(Canvas canvas, int kind, Pose s) {
         c = canvas;
         oval(50, 105, 24, 3.5f, 0x40000000);
+        c.save();
+        if (s.dancing) dance(s);
         if (kind == DOG || kind == CAT) animal(kind, s);
         else if (s.sleeping) asleep(kind, s);
         else person(kind, s);
+        c.restore();
+        if (s.dancing) {
+            float y = 30 - s.phase * 22;
+            ball(10, y + 14, 5, 4, 0xffffd166);
+            line(14, y + 14, 14, y, 2.5f, 0xffffd166);
+            line(14, y, 21, y + 4, 2.5f, 0xffffd166);
+        }
         if (s.dizzy) {
             float x = 50 + (float) Math.cos(s.tick * 0.3) * 30;
             ball(x, 8, 4, 4, 0xffffd166);
@@ -98,6 +137,31 @@ final class Art {
         }
     }
 
+    /** Four moves, changing every eight beats, all timed to the beat. */
+    private void dance(Pose s) {
+        float hop = (float) Math.sin(s.phase * Math.PI);
+        float side = s.beat % 2 == 0 ? 1 : -1;
+        float power = 0.6f + s.level;
+        int move = s.beat / 8 % 4;
+        c.translate(50, 104);
+        if (move == 0) {
+            c.translate(0, -hop * 14 * power);
+            float squash = (1 - hop) * 0.14f * power;
+            c.scale(1 + squash, 1 - squash);
+        } else if (move == 1) {
+            c.translate(side * hop * 9, -hop * 4);
+            c.rotate(side * hop * 17 * power);
+        } else if (move == 2) {
+            c.translate(0, -hop * 12);
+            if (s.beat % 4 == 3) c.scale((float) Math.cos(s.phase * Math.PI * 2), 1);
+            else c.rotate(side * hop * 8);
+        } else {
+            c.translate(side * (s.phase - 0.5f) * 14, -hop * 24 * power);
+            c.rotate(side * hop * 10);
+        }
+        c.translate(-50, -104);
+    }
+
     private void asleep(int kind, Pose s) {
         c.save();
         c.translate(-2, 80);
@@ -110,13 +174,16 @@ final class Art {
     }
 
     private void person(int kind, Pose s) {
-        boolean sailor = kind == SAILOR;
+        boolean sailor = kind == SAILOR, me = kind == ME;
         int hair = sailor ? 0xffbcd9f5 : 0xff6a3fa0;
-        int coat = sailor ? 0xff2f5d8c : 0xff8e4fc0;
+        int coat = me ? 0xffe04f5f : sailor ? 0xff2f5d8c : 0xff8e4fc0;
         int trim = sailor ? 0xffffffff : 0xffffd166;
         float swing = s.walking ? (float) Math.sin(s.tick * 0.35) * 7 : 0;
-        float beat = (float) Math.sin(s.tick * 0.4);
-        if (sailor) {
+        float beat = s.dancing ? (s.beat % 2 == 0 ? 1 : -1) * (float) Math.sin(s.phase * Math.PI)
+                : (float) Math.sin(s.tick * 0.4);
+        if (me) {
+            // No back hair: the photo supplies it.
+        } else if (sailor) {
             fill(shape(27, 36, 12, 62, 22, 82, 34, 70, 38, 52), hair);
         } else {
             fill(shape(22, 30, 14, 66, 30, 74, 50, 70, 70, 74, 86, 66, 78, 30), coat);
@@ -131,7 +198,10 @@ final class Art {
         if (s.held) {
             lx = 22; ly = 50; rx = 78; ry = 50;
         } else if (s.dancing) {
-            lx = 22; ly = 62 - beat * 18; rx = 78; ry = 62 + beat * 18;
+            int move = s.beat / 8 % 4;
+            boolean both = move == 0 || move == 3;
+            lx = 20; ly = both ? 60 - Math.abs(beat) * 26 : 62 - beat * 22;
+            rx = 80; ry = both ? 60 - Math.abs(beat) * 26 : 62 + beat * 22;
         } else if (s.waving) {
             rx = 82 + beat * 4; ry = 50;
         }
@@ -139,6 +209,10 @@ final class Art {
         limb(60, 66, rx, ry, 6, coat);
         ball(lx, ly, 3.6f, 3.6f, SKIN);
         ball(rx, ry, 3.6f, 3.6f, SKIN);
+        if (me) {
+            head(s);
+            return;
+        }
         ball(50, 38, 25, 23, SKIN);
         eye(40, 43, sailor ? 0xff2aa7a0 : 0xffd9892b, s);
         eye(60, 43, sailor ? 0xff2aa7a0 : 0xffd9892b, s);
@@ -157,6 +231,17 @@ final class Art {
             ball(61, 2, 4, 4, trim);
             ball(50, 67, 3.5f, 3.5f, trim);
         }
+    }
+
+    private void head(Pose s) {
+        oval(50, 36, 30, 30, LINE);
+        c.drawBitmap(face, null, new RectF(22, 8, 78, 64), p);
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new RadialGradient(40, 24, 46, new int[]{0x30ffffff, 0x00ffffff, 0x553a1f4a},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        c.drawOval(new RectF(22, 8, 78, 64), p);
+        p.setShader(null);
+        if (s.sleeping) oval(50, 36, 28, 28, 0x44203060);
     }
 
     private void animal(int kind, Pose s) {

@@ -13,6 +13,9 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.media.audiofx.Visualizer;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.media.AudioManager;
@@ -32,6 +35,12 @@ import java.util.Random;
 
 public class PetService extends Service {
     static boolean running;
+    private Visualizer listener;
+    private final byte[] wave = new byte[Visualizer.getCaptureSizeRange()[1]];
+    private int beat;
+    private long beatAt;
+    private float level, average, interval = 500;
+    private boolean wasMusic;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Pet> pets = new ArrayList<>();
@@ -53,6 +62,7 @@ public class PetService extends Service {
                 int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
                 boolean music = audio.isMusicActive();
                 boolean night = hour >= 23 || hour < 7;
+                follow(music);
                 for (Pet p : pets) p.step(music, night);
                 meet();
             }
@@ -92,7 +102,45 @@ public class PetService extends Service {
         add(new Pet(Art.MAGE, "نجمة"));
         add(new Pet(Art.DOG, "بندق"));
         add(new Pet(Art.CAT, "مشمش"));
+        Bitmap face = BitmapFactory.decodeFile(getFileStreamPath("me.png").getPath());
+        if (face != null) {
+            Pet me = new Pet(Art.ME, "أنا التاني");
+            me.art.face = face;
+            add(me);
+        }
         handler.post(loop);
+    }
+
+    /** Finds the beat in whatever is playing; keeps a steady 120 BPM if it cannot listen. */
+    private void follow(boolean music) {
+        long now = System.currentTimeMillis();
+        if (music && !wasMusic) listen();
+        wasMusic = music;
+        if (!music) return;
+        float loud = 0;
+        if (listener != null && listener.getWaveForm(wave) == Visualizer.SUCCESS) {
+            for (byte b : wave) loud += Math.abs((b & 255) - 128);
+            loud /= wave.length * 64f;
+        }
+        level = Math.min(1, loud);
+        boolean hit = loud > 0.05f && loud > average * 1.2f && now - beatAt > 300;
+        average = average * 0.92f + loud * 0.08f;
+        if (hit || now - beatAt > (average > 0.02f ? 800 : 500)) {
+            if (beatAt > 0) interval = Math.max(300, Math.min(800, interval * 0.7f + (now - beatAt) * 0.3f));
+            beatAt = now;
+            beat++;
+        }
+    }
+
+    private void listen() {
+        if (listener != null) return;
+        try {
+            listener = new Visualizer(0);
+            listener.setCaptureSize(wave.length);
+            listener.setEnabled(true);
+        } catch (RuntimeException e) {
+            listener = null;
+        }
     }
 
     /** Hides the pets whenever the app in front is not the home screen. */
@@ -150,6 +198,7 @@ public class PetService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        if (listener != null) listener.release();
         handler.removeCallbacksAndMessages(null);
         for (Pet p : pets) {
             windows.removeView(p);
@@ -183,7 +232,7 @@ public class PetService extends Service {
             DisplayMetrics screen = getResources().getDisplayMetrics();
             int size = getSharedPreferences("pets", MODE_PRIVATE).getInt("size", 48);
             width = (int) (size * screen.density);
-            height = (int) (width * 1.1f);
+            height = (int) (width * 1.36f);
             unit = width / 32f;
             x = random.nextInt(Math.max(1, screen.widthPixels - width));
             y = screen.heightPixels * (0.45f + random.nextFloat() * 0.3f);
@@ -220,7 +269,7 @@ public class PetService extends Service {
         }
 
         boolean person() {
-            return kind == Art.SAILOR || kind == Art.MAGE;
+            return kind == Art.SAILOR || kind == Art.MAGE || kind == Art.ME;
         }
 
         boolean free() {
@@ -293,7 +342,7 @@ public class PetService extends Service {
             }
             x = Math.max(0, Math.min(screenWidth - width, x));
             params.x = (int) x;
-            params.y = (int) (y - (dancing ? Math.abs(Math.sin(tick * 0.25 + kind)) * unit * 5 : 0));
+            params.y = (int) y;
             windows.updateViewLayout(this, params);
             boolean talking = now < talkUntil;
             bubble.setVisibility(talking ? VISIBLE : GONE);
@@ -388,6 +437,9 @@ public class PetService extends Service {
             pose.tick = tick + kind * 37;
             pose.sleeping = sleeping;
             pose.dancing = dancing;
+            pose.beat = beat;
+            pose.phase = Math.min(1, (now - beatAt) / interval);
+            pose.level = level;
             pose.held = held;
             pose.walking = !sleeping && !held && fall == 0 && !dancing && now > stopUntil;
             pose.waving = now < waveUntil;
@@ -395,6 +447,7 @@ public class PetService extends Service {
             pose.dizzy = now < dizzyUntil;
             c.save();
             c.scale(width / 100f, width / 100f);
+            c.translate(0, 28);
             if (!person() && direction < 0) c.scale(-1, 1, 50, 0);
             art.draw(c, kind, pose);
             c.restore();
