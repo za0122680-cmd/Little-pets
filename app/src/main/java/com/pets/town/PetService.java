@@ -4,8 +4,7 @@ import android.app.Notification;
 import java.util.Set;
 import java.util.HashSet;
 import android.widget.TextView;
-import android.graphics.Rect;
-import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
 import android.content.pm.ResolveInfo;
 import android.app.usage.UsageStatsManager;
 import android.app.usage.UsageEvents;
@@ -15,7 +14,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.graphics.Canvas;
-import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.media.AudioManager;
 import android.os.Handler;
@@ -33,10 +31,7 @@ import java.util.List;
 import java.util.Random;
 
 public class PetService extends Service {
-    private static final int W = 32;
-    private static final int H = 34;
-    private static final int OUTLINE = 0xff24202e;
-    private static final int SKIN = 0xffe8ad7c;
+    static boolean running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Pet> pets = new ArrayList<>();
@@ -92,10 +87,11 @@ public class PetService extends Service {
             String name = info.activityInfo.packageName;
             if (!name.equals("com.android.settings")) launchers.add(name);
         }
-        add(new Pet(Kind.BOY, "سمسم", 0xff3f7fd6, 0xff2a2440));
-        add(new Pet(Kind.GIRL, "نونا", 0xffe0568a, 0xff6b3320));
-        add(new Pet(Kind.DOG, "بندق", 0xffd9a864, 0xff96663a));
-        add(new Pet(Kind.CAT, "مشمش", 0xfff39a45, 0xffc2641f));
+        running = true;
+        add(new Pet(Art.SAILOR, "موجة"));
+        add(new Pet(Art.MAGE, "نجمة"));
+        add(new Pet(Art.DOG, "بندق"));
+        add(new Pet(Art.CAT, "مشمش"));
         handler.post(loop);
     }
 
@@ -136,7 +132,7 @@ public class PetService extends Service {
                 } else if (b.person()) {
                     continue;
                 } else {
-                    a.say(a.kind == Kind.DOG ? "هو! تعالى نجري" : "ابعد عني!");
+                    a.say(a.kind == Art.DOG ? "هو! تعالى نجري" : "ابعد عني!");
                     b.jump();
                 }
                 nextMeet = now + 9000;
@@ -153,6 +149,7 @@ public class PetService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         handler.removeCallbacksAndMessages(null);
         for (Pet p : pets) {
             windows.removeView(p);
@@ -162,22 +159,15 @@ public class PetService extends Service {
         super.onDestroy();
     }
 
-    enum Kind { BOY, GIRL, DOG, CAT }
-
     /** One character in its own small window, so the rest of the screen stays usable. */
     class Pet extends View {
         final WindowManager.LayoutParams params;
         final WindowManager.LayoutParams bubbleParams;
         final TextView bubble;
-        final Kind kind;
+        final int kind;
         final String name;
-        private final Paint paint = new Paint();
-        private final Paint sharp = new Paint();
-        private final Bitmap sprite = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-        private final Canvas pixels = new Canvas(sprite);
-        private final int[] in = new int[W * H];
-        private final int[] out = new int[W * H];
-        private final int body, dark;
+        private final Art art = new Art();
+        private final Art.Pose pose = new Art.Pose();
         private final float unit;
         final int width, height;
         float x, y;
@@ -186,16 +176,15 @@ public class PetService extends Service {
         private boolean held, dragged, sleeping, dancing;
         private long awakeUntil, talkUntil, stopUntil, waveUntil, loveUntil, dizzyUntil, lastTap;
 
-        Pet(Kind kind, String name, int body, int dark) {
+        Pet(int kind, String name) {
             super(PetService.this);
             this.kind = kind;
             this.name = name;
-            this.body = body;
-            this.dark = dark;
             DisplayMetrics screen = getResources().getDisplayMetrics();
-            unit = Math.max(2, Math.round(1.6f * screen.density));
-            width = (int) (W * unit);
-            height = (int) (H * unit);
+            int size = getSharedPreferences("pets", MODE_PRIVATE).getInt("size", 48);
+            width = (int) (size * screen.density);
+            height = (int) (width * 1.1f);
+            unit = width / 32f;
             x = random.nextInt(Math.max(1, screen.widthPixels - width));
             y = screen.heightPixels * (0.45f + random.nextFloat() * 0.3f);
             speed = screen.density * (0.4f + random.nextFloat() * 0.5f);
@@ -205,7 +194,11 @@ public class PetService extends Service {
             bubble = new TextView(PetService.this);
             bubble.setTextSize(13);
             bubble.setTextColor(0xff24202e);
-            bubble.setBackgroundColor(0xffffffff);
+            GradientDrawable shape = new GradientDrawable();
+            shape.setColor(0xffffffff);
+            shape.setCornerRadius(14 * screen.density);
+            shape.setStroke((int) (1.5f * screen.density), Art.LINE);
+            bubble.setBackground(shape);
             int pad = (int) (6 * screen.density);
             bubble.setPadding(pad, pad / 2, pad, pad / 2);
             bubble.setVisibility(GONE);
@@ -227,7 +220,7 @@ public class PetService extends Service {
         }
 
         boolean person() {
-            return kind == Kind.BOY || kind == Kind.GIRL;
+            return kind == Art.SAILOR || kind == Art.MAGE;
         }
 
         boolean free() {
@@ -300,7 +293,7 @@ public class PetService extends Service {
             }
             x = Math.max(0, Math.min(screenWidth - width, x));
             params.x = (int) x;
-            params.y = (int) (y - (dancing ? Math.abs(Math.sin(tick * 0.25 + body)) * unit * 5 : 0));
+            params.y = (int) (y - (dancing ? Math.abs(Math.sin(tick * 0.25 + kind)) * unit * 5 : 0));
             windows.updateViewLayout(this, params);
             boolean talking = now < talkUntil;
             bubble.setVisibility(talking ? VISIBLE : GONE);
@@ -324,8 +317,8 @@ public class PetService extends Service {
 
         private String idleWords() {
             int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            if (kind == Kind.DOG) return pick("هو هو!", "فين العضمة؟", "*بيهز ديله*");
-            if (kind == Kind.CAT) return pick("مياو", "جعانة", "*بتتمطع*");
+            if (kind == Art.DOG) return pick("هو هو!", "فين العضمة؟", "*بيهز ديله*");
+            if (kind == Art.CAT) return pick("مياو", "جعانة", "*بتتمطع*");
             return pick(hour < 12 ? "صباح الفل!" : "مساء الفل!", "متمسكش الموبايل كتير", "اشرب مية",
                     "يلا شغّل أغنية", "أنا زهقان");
         }
@@ -378,8 +371,8 @@ public class PetService extends Service {
                         stop(2000);
                         wave();
                         if (sleeping) say(person() ? "هاه؟! أنا ما كنتش نايم" : "خخخ... إيه؟");
-                        else if (kind == Kind.DOG) say("هو هو!");
-                        else if (kind == Kind.CAT) say("برررر");
+                        else if (kind == Art.DOG) say("هو هو!");
+                        else if (kind == Art.CAT) say("برررر");
                         else say("أنا " + name + "، إزيك؟");
                     }
                     lastTap = now;
@@ -389,154 +382,22 @@ public class PetService extends Service {
             }
         }
 
-        private void box(int left, int top, int w, int h, int color) {
-            paint.setColor(color);
-            pixels.drawRect(left, top, left + w, top + h, paint);
-        }
-
-        /** A rectangle with its corners cut, which reads as round at this size. */
-        private void round(int left, int top, int w, int h, int color) {
-            box(left + 1, top, w - 2, h, color);
-            box(left, top + 1, w, h - 2, color);
-        }
-
-        private void eye(int left, int top) {
-            if (sleeping || tick % 100 < 4) {
-                box(left, top + 2, 2, 1, OUTLINE);
-            } else {
-                box(left, top, 2, 3, OUTLINE);
-                box(left, top, 1, 1, 0xffffffff);
-            }
-        }
-
-        private void heart(int left, int top) {
-            box(left, top, 2, 2, 0xffff4d6d);
-            box(left + 3, top, 2, 2, 0xffff4d6d);
-            box(left, top + 1, 5, 2, 0xffff4d6d);
-            box(left + 1, top + 3, 3, 1, 0xffff4d6d);
-            box(left + 2, top + 4, 1, 1, 0xffff4d6d);
-        }
-
         @Override
         protected void onDraw(Canvas c) {
             long now = System.currentTimeMillis();
-            sprite.eraseColor(0);
-            if (person()) drawPerson(now);
-            else drawAnimal(now);
-            // Trace a dark line around every shape so it stands out on any wallpaper.
-            sprite.getPixels(in, 0, W, 0, 0, W, H);
-            for (int i = 0; i < in.length; i++) {
-                out[i] = in[i];
-                if (in[i] != 0) continue;
-                if ((i % W > 0 && in[i - 1] != 0) || (i % W < W - 1 && in[i + 1] != 0)
-                        || (i >= W && in[i - W] != 0) || (i < W * (H - 1) && in[i + W] != 0)) {
-                    out[i] = OUTLINE;
-                }
-            }
-            sprite.setPixels(out, 0, W, 0, 0, W, H);
-            if (now < loveUntil) heart(24, (int) (8 - tick / 4 % 6));
-            if (now < dizzyUntil) {
-                box(8 + (int) (tick / 2 % 14), 3, 2, 2, 0xffffd84d);
-                box(22 - (int) (tick / 2 % 14), 6, 2, 2, 0xffffd84d);
-            }
-            if (sleeping) {
-                int rise = (int) (tick / 12 % 4);
-                box(25, 9 - rise, 4, 1, 0xffffffff);
-                box(26, 10 - rise, 2, 1, 0xffffffff);
-                box(25, 11 - rise, 4, 1, 0xffffffff);
-            }
-            c.drawBitmap(sprite, null, new Rect(0, 0, width, height), sharp);
-        }
-
-        private void drawPerson(long now) {
-            if (sleeping) {
-                box(2, 31, 28, 2, 0xff8a5a3a);
-                round(2, 24, 9, 7, 0xffffffff);
-                round(4, 19, 11, 11, SKIN);
-                box(4, 18, 9, 3, dark);
-                box(4, 20, 3, 7, dark);
-                box(9, 24, 2, 1, OUTLINE);
-                box(13, 24, 2, 1, OUTLINE);
-                round(11, 26, 19, 6, body);
-                box(11, 26, 3, 6, 0xffffffff);
-                return;
-            }
-            boolean walking = !held && fall == 0 && !dancing && now > stopUntil;
-            int step = walking && tick % 14 < 7 ? 1 : 0;
-            boolean beat = tick % 16 < 8;
-            box(11, 28 - step, 4, 4, 0xff35405e);
-            box(17, 27 + step, 4, 4, 0xff35405e);
-            box(10, 32 - step, 5, 2, 0xff4a2c22);
-            box(17, 31 + step, 5, 2, 0xff4a2c22);
-            round(9, 20, 14, 9, body);
-            box(15, 21, 2, 7, 0x55ffffff);
-            boolean leftUp = held || (dancing && beat);
-            boolean rightUp = held || (dancing && !beat) || (now < waveUntil && tick % 8 < 4)
-                    || (now < waveUntil);
-            box(6, leftUp ? 14 : 21, 3, 7, body);
-            box(6, leftUp ? 12 : 27, 3, 2, SKIN);
-            int sway = now < waveUntil && tick % 8 < 4 ? 1 : 0;
-            box(23 + sway, rightUp ? 14 : 21, 3, 7, body);
-            box(23 + sway, rightUp ? 12 : 27, 3, 2, SKIN);
-            if (kind == Kind.GIRL) round(6, 9, 20, 15, dark);
-            round(8, 7, 16, 14, SKIN);
-            round(8, 5, 16, 6, dark);
-            box(8, 9, 3, 5, dark);
-            box(21, 9, 3, 5, dark);
-            if (kind == Kind.GIRL) {
-                box(18, 5, 4, 2, 0xffffd84d);
-                box(12, 10, 5, 2, dark);
-            } else {
-                box(13, 4, 7, 2, dark);
-            }
-            eye(11, 13);
-            eye(19, 13);
-            box(9, 16, 2, 1, 0xffff8a8a);
-            box(21, 16, 2, 1, 0xffff8a8a);
-            if (held || now < dizzyUntil) box(15, 17, 2, 3, 0xff7a2c30);
-            else box(14, 18, 4, 1, 0xffa0403a);
-        }
-
-        private void drawAnimal(long now) {
-            pixels.save();
-            if (direction < 0) pixels.scale(-1, 1, W / 2f, 0);
-            boolean walking = !sleeping && !held && fall == 0 && now > stopUntil;
-            int step = walking && tick % 10 < 5 ? 1 : 0;
-            int lie = sleeping ? 4 : 0;
-            int wag = !sleeping && tick % (dancing ? 6 : 16) < (dancing ? 3 : 8) ? 1 : 0;
-            if (!sleeping) {
-                box(6, 28, 3, 6 - step, body);
-                box(10, 28, 3, 5 + step, dark);
-                box(17, 28, 3, 6 - step, body);
-                box(21, 28, 3, 5 + step, dark);
-            }
-            round(5, 22 + lie, 19, 8, body);
-            box(9, 27 + lie, 11, 3, 0xfffbe8cc);
-            box(3 + wag, 17 + lie, 3, 8, dark);
-            round(15, 12 + lie, 15, 14, body);
-            if (kind == Kind.DOG) {
-                round(13, 12 + lie, 5, 10, dark);
-                round(28, 12 + lie, 4, 9, dark);
-                round(21, 20 + lie, 10, 6, 0xfffbe8cc);
-                box(27, 20 + lie, 3, 2, OUTLINE);
-                if (!sleeping && (dancing || now < loveUntil)) box(25, 25, 3, 3, 0xffff7b93);
-            } else {
-                box(16, 9 + lie, 4, 4, body);
-                box(17, 8 + lie, 2, 1, body);
-                box(25, 9 + lie, 4, 4, body);
-                box(26, 8 + lie, 2, 1, body);
-                box(17, 11 + lie, 2, 2, 0xffff9ab0);
-                box(26, 11 + lie, 2, 2, 0xffff9ab0);
-                box(20, 13 + lie, 2, 3, dark);
-                box(24, 13 + lie, 2, 3, dark);
-                box(23, 21 + lie, 2, 1, 0xffff7b93);
-                box(9, 22 + lie, 2, 4, dark);
-                box(13, 22 + lie, 2, 4, dark);
-            }
-            box(15, 24 + lie, 9, 2, 0xffd93a4a);
-            eye(19, 16 + lie);
-            eye(26, 16 + lie);
-            pixels.restore();
+            pose.tick = tick + kind * 37;
+            pose.sleeping = sleeping;
+            pose.dancing = dancing;
+            pose.held = held;
+            pose.walking = !sleeping && !held && fall == 0 && !dancing && now > stopUntil;
+            pose.waving = now < waveUntil;
+            pose.love = now < loveUntil;
+            pose.dizzy = now < dizzyUntil;
+            c.save();
+            c.scale(width / 100f, width / 100f);
+            if (!person() && direction < 0) c.scale(-1, 1, 50, 0);
+            art.draw(c, kind, pose);
+            c.restore();
         }
     }
 }

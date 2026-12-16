@@ -9,7 +9,7 @@
             <category android:name="android.intent.category.HOME"/>
         </intent>
     </queries>
-    <application android:label="أصحابي الصغيرين" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:icon="@drawable/icon" android:label="أصحابي الصغيرين" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
