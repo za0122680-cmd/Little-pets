@@ -1,10 +1,12 @@
 package com.pets.town;
 
 import android.app.Activity;
+import android.app.AppOpsManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
@@ -33,11 +35,23 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean canSeeApps() {
+        AppOpsManager ops = getSystemService(AppOpsManager.class);
+        return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(),
+                getPackageName()) == AppOpsManager.MODE_ALLOWED;
+    }
+
     private void start() {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "فعّل الظهور فوق التطبيقات وارجع اضغط تاني", Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        if (!canSeeApps()) {
+            Toast.makeText(this, "فعّل الوصول لبيانات الاستخدام لـ \"أصحابي الصغيرين\" وارجع اضغط تاني",
+                    Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
             return;
         }
         startForegroundService(new Intent(this, PetService.class));
